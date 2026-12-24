@@ -1,7 +1,7 @@
 ---
 category: reference
 status: active
-last_verified: 2026-07-03
+last_verified: 2026-12-24
 ---
 # Firebase Server Operations
 
@@ -55,6 +55,8 @@ The script:
 3. Creates and pushes tag `server/N`
 4. The tag push triggers `.github/workflows/firebase-deploy.yml` automatically
 
+A release deploys two things, in this order: the **Firestore security rules** (`FirebaseServer/firestore.rules`), then the **Cloud Functions**. It does not deploy Firestore indexes or hosting.
+
 ### Verifying a release landed
 
 A deploy succeeds when the workflow log shows all functions with a ✔ and ends with `Deploy complete!`:
@@ -76,6 +78,17 @@ curl -sS -o /dev/null -w "%{http_code}\n" \
 Any `5xx` or connection-refused = something's wrong.
 
 **This check now also runs automatically** as a `firebase-deploy.yml` step after every CI-triggered deploy (`Smoke check deployed function`) — it fails the job on a 5xx or connection-refused response, so a broken deploy no longer depends on a human remembering to run the `curl` above. Still worth running by hand after a **manual** deploy (Rollback Option 1 below), since that path isn't covered by the workflow.
+
+### Verifying the security rules landed
+
+The workflow's `Verify live Firestore rules` step reads the live database over plain REST with no credentials and fails the release unless private collections answer `403` and the two collections the web dashboard reads (`eventsCurrent`, `updateAll`) answer `200`. The same check by hand (expected: `403`):
+
+```bash
+curl -sS -o /dev/null -w "%{http_code}\n" \
+  "https://firestore.googleapis.com/v1/projects/escape-echo/databases/(default)/documents/configCurrent/current"
+```
+
+Before `server/39` the pipeline did not deploy rules at all, so the live rules matched the repo only when someone had deployed them by hand. `scripts/check-firestore-rules.sh` runs the fuller set of assertions (including "no anonymous writes") against the emulator on every PR.
 
 ### ⚠️ The silent-failure pattern to watch for
 
@@ -211,8 +224,11 @@ Track these to avoid unplanned breakage:
            ├── install firebase-tools globally
            ├── google-github-actions/auth@v2
            │     credentials_json = ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-           └── firebase deploy --only functions \
-                 --project ${{ secrets.FIREBASE_PROJECT_ID }}
+           ├── firebase deploy --only firestore:rules
+           ├── firebase deploy --only functions \
+           │     --project ${{ secrets.FIREBASE_PROJECT_ID }}
+           ├── smoke check: serverConfig responds
+           └── verify live rules: anonymous reads answer 403 / 200
                        │
                        ▼
                 GCP project escape-echo
@@ -256,7 +272,7 @@ Firebase CLI checks these during deploy and fails if any are missing. One-time e
 
 ### Project-level roles
 
-- `roles/firebase.admin` — broad Firebase surface
+- `roles/firebase.admin` — broad Firebase surface (this is the role that lets the deploy release Firestore security rules)
 - `roles/cloudfunctions.developer` — create/update Cloud Functions
 - `roles/artifactregistry.writer` — push container images to `us-central1/gcf-artifacts`
 - `roles/cloudscheduler.admin` — update scheduled Pub/Sub jobs

@@ -141,5 +141,6 @@ jobs:
              # is the exact signal this smoke test is designed to catch.
              case \"\$STATUS\" in
                000|'') echo 'smoke: FAIL (no HTTP response — module likely failed to load)'; exit 1 ;;
-               *)      echo 'smoke: pass'; exit 0 ;;
-             esac"
+               *)      echo 'smoke: pass' ;;
+             esac
+             ../scripts/check-firestore-rules.sh \"http://127.0.0.1:5050/v1/projects/${PROJECT}/databases/(default)/documents\""

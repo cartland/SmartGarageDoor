@@ -87,6 +87,20 @@ jobs:
         uses: 'google-github-actions/auth@v3'
         with:
           credentials_json: '${{ secrets.FIREBASE_SERVICE_ACCOUNT }}'
+      # Security rules ship with every release (RELEASE_STRATEGY.md FB3).
+      # They are a separate, scoped deploy that runs BEFORE the functions:
+      # rules that are stricter than the code needs are safe, the reverse is
+      # not, and a functions failure must not leave new rules undeployed.
+      # The Admin SDK ignores rules, so no Cloud Function depends on them.
+      - name: Deploy Firestore rules
+        working-directory: FirebaseServer
+        run: |
+          firebase deploy --only firestore:rules --project "${{ secrets.FIREBASE_PROJECT_ID }}" 2>&1 | tee "$RUNNER_TEMP/firebase-rules-deploy.log"
+          if ! grep -q "Deploy complete!" "$RUNNER_TEMP/firebase-rules-deploy.log"; then
+            echo "::error::firebase deploy --only firestore:rules did not print 'Deploy complete!' -- treating this as a failed deploy. If the log shows a permission error, check the deployer service account's roles (docs/FIREBASE_DEPLOY_SETUP.md; roles/firebase.admin covers rules)."
+            exit 1
+          fi
+
       # firebase-tools has a known silent-failure mode: it can exit 0 while
       # printing `⚠ functions: failed to update function <name>` -- the
       # workflow shows green but nothing actually deployed (see
@@ -122,6 +136,31 @@ jobs:
             echo "::error::Post-deploy smoke check failed: $URL returned '$STATUS' (expected a non-5xx response)."
             exit 1
           fi
+
+      # The rules deploy is only trusted once the LIVE database answers the
+      # way firestore.rules says it should, asked the way a stranger would
+      # ask: no credentials, plain REST. A deploy that printed success but
+      # left other rules serving fails here. Rules can take up to a minute
+      # to propagate, hence the retries.
+      - name: Verify live Firestore rules
+        run: |
+          BASE="https://firestore.googleapis.com/v1/projects/${{ secrets.FIREBASE_PROJECT_ID }}/databases/(default)/documents"
+          check() { # <path> <expected-status> <what it proves>
+            for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+              STATUS="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/$1" || true)"
+              if [ "$STATUS" = "$2" ]; then
+                echo "ok: anonymous read of $1 -> $STATUS ($3)"
+                return 0
+              fi
+              sleep 10
+            done
+            echo "::error::Anonymous read of $1 returned '$STATUS', expected $2 ($3). The live Firestore rules do not match FirebaseServer/firestore.rules."
+            return 1
+          }
+          check "configCurrent/current" 403 "server config is private"
+          check "eventsAll?pageSize=1" 403 "collections are private by default"
+          check "eventsCurrent?pageSize=1" 200 "the web dashboard can read the door state"
+          check "updateAll?pageSize=1" 200 "the web dashboard can read sensor updates"
 
   # Track release failures via a single GitHub issue (auto-create on failure,
   # auto-close on the next successful release). Mirrors the post-merge CI pattern.
