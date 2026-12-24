@@ -456,8 +456,8 @@ Legend: ✅ met · ◐ partial · ⚠️ deviation (deliberate, recorded) · ❌
 | Rule | State | Notes |
 |---|---|---|
 | FB1 one project per environment | ✅ | One environment, one project (trivially satisfied; re-applies per-channel if staging is added). |
-| FB2 scoped deploys only | ✅ | The deploy names a single surface (`--only functions`). |
-| FB3 rules and code ship together | ❌ | The tag pipeline deploys functions only; Firestore **rules + indexes** (and any hosting) are out of the deploy scope, so a code change depending on a rules change won't ship atomically. See gap **G6**. |
+| FB2 scoped deploys only | ✅ | Each deploy command names a single surface (`--only firestore:rules`, then `--only functions`). |
+| FB3 rules and code ship together | ◐ | Since `server/39` the tag pipeline deploys Firestore **rules** before the functions and verifies them with an anonymous read of the live database. **Indexes** (and hosting) are still out of the deploy scope. See gap **G6**. |
 | FB4 schema versioned + validated | ◐ | See S5. |
 | FB5 keyless deploy auth | ❌ | See F13 / gap **G2**. |
 | FB6 integration test per real-runtime boundary | ◐ | CI runs emulator-backed checks + contract tests; coverage is partial, not a per-boundary enumeration. |
@@ -524,10 +524,12 @@ toward full conformance.
   independent of who cut it or how the ref reached origin. (`FETCH_HEAD`, not
   `origin/main` — the checkout action's configured refspec for a tag-triggered checkout
   is scoped to the tag, so `refs/remotes/origin/main` isn't guaranteed to exist locally.)
-- **G6 — FB3: rules/indexes not deployed with code.** *Trigger:* the first change that
-  couples a function to a Firestore rules or index change. *Action:* include `firestore`
-  (rules + indexes) — and hosting if it ever serves content — in the deploy scope so they
-  ship atomically with the functions, or add a documented coupled-deploy step.
+- **G6 — FB3: indexes not deployed with code. Rules half RESOLVED (`server/39`).** The
+  tag pipeline now deploys `firestore.rules` and verifies the live result; the rules had
+  drifted from the repo because nothing deployed them. *Remaining trigger:* the first
+  change that couples a function to a Firestore index change. *Action:* include
+  `firestore:indexes` — and hosting if it ever serves content — in the deploy scope, or
+  add a documented coupled-deploy step.
 - **G7 — A5/AN5: release-note length unchecked. RESOLVED.** `scripts/check-whatsnew-length.sh`
   already enforces Google Play's 500-char-per-language limit and is wired into
   `validate.sh` — this was already in place; the audit above had drifted stale.

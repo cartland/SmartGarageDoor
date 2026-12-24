@@ -55,6 +55,8 @@ The script:
 3. Creates and pushes tag `server/N`
 4. The tag push triggers `.github/workflows/firebase-deploy.yml` automatically
 
+A release deploys two things, in this order: the **Firestore security rules** (`FirebaseServer/firestore.rules`), then the **Cloud Functions**. It does not deploy Firestore indexes or hosting.
+
 ### Verifying a release landed
 
 A deploy succeeds when the workflow log shows all functions with a ✔ and ends with `Deploy complete!`:
@@ -76,6 +78,17 @@ curl -sS -o /dev/null -w "%{http_code}\n" \
 Any `5xx` or connection-refused = something's wrong.
 
 **This check now also runs automatically** as a `firebase-deploy.yml` step after every CI-triggered deploy (`Smoke check deployed function`) — it fails the job on a 5xx or connection-refused response, so a broken deploy no longer depends on a human remembering to run the `curl` above. Still worth running by hand after a **manual** deploy (Rollback Option 1 below), since that path isn't covered by the workflow.
+
+### Verifying the security rules landed
+
+The workflow's `Verify live Firestore rules` step reads the live database over plain REST with no credentials and fails the release unless private collections answer `403` and the two collections the web dashboard reads (`eventsCurrent`, `updateAll`) answer `200`. The same check by hand (expected: `403`):
+
+```bash
+curl -sS -o /dev/null -w "%{http_code}\n" \
+  "https://firestore.googleapis.com/v1/projects/escape-echo/databases/(default)/documents/configCurrent/current"
+```
+
+Before `server/39` the pipeline did not deploy rules at all, so the live rules matched the repo only when someone had deployed them by hand. `scripts/check-firestore-rules.sh` runs the fuller set of assertions (including "no anonymous writes") against the emulator on every PR.
 
 ### ⚠️ The silent-failure pattern to watch for
 
@@ -211,10 +224,11 @@ Track these to avoid unplanned breakage:
            ├── install firebase-tools globally
            ├── google-github-actions/auth@v2
            │     credentials_json = ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+           ├── firebase deploy --only firestore:rules
            ├── firebase deploy --only functions \
            │     --project ${{ secrets.FIREBASE_PROJECT_ID }}
-           ├── smoke check on /serverConfig
-           └── firebase deploy --only firestore:rules
+           ├── smoke check: serverConfig responds
+           └── verify live rules: anonymous reads answer 403 / 200
                        │
                        ▼
                 GCP project escape-echo
@@ -258,7 +272,7 @@ Firebase CLI checks these during deploy and fails if any are missing. One-time e
 
 ### Project-level roles
 
-- `roles/firebase.admin` — broad Firebase surface, including publishing Firestore rules (`firebaserules.*`)
+- `roles/firebase.admin` — broad Firebase surface (this is the role that lets the deploy release Firestore security rules)
 - `roles/cloudfunctions.developer` — create/update Cloud Functions
 - `roles/artifactregistry.writer` — push container images to `us-central1/gcf-artifacts`
 - `roles/cloudscheduler.admin` — update scheduled Pub/Sub jobs
@@ -266,17 +280,6 @@ Firebase CLI checks these during deploy and fails if any are missing. One-time e
 ### Per-service-account role (scoped)
 
 `roles/iam.serviceAccountUser` on `escape-echo@appspot.gserviceaccount.com` (the runtime SA the deploy impersonates). **This is the one that's easiest to miss and caused the months-long silent failure** — without it, the Cloud Functions Update API returns a generic "failed to update" error that `firebase-tools` reports as a warning while still exiting 0.
-
----
-
-## Firestore rules
-
-`FirebaseServer/firestore.rules` is the source of truth. Every `server/N` release publishes it after the functions are live, and **replaces any edit made in the Firebase console**. Change the file, not the console. Indexes are still deployed by hand (`firebase deploy --only firestore:indexes`).
-
-- **Who the rules apply to:** only callers that talk to Firestore directly, which in this repo is the web pages in `FirebaseServer/public/` (`eventsCurrent` and `updateAll`, read only). The apps and firmware go through Cloud Functions, and the server uses the Admin SDK, which rules do not apply to.
-- **What tests them:** `scripts/check-firestore-rules.sh`, run by the `Emulator Smoke Test` CI job. Add a new collection to its list.
-- **If the step fails with a 403:** the deployer needs `firebaserules.*`. Confirm that it still has `roles/firebase.admin`, and that the role carries the permission: `gcloud iam roles describe roles/firebase.admin --format=json | grep firebaserules`. The functions from that release are already live; re-run the workflow once fixed.
-- **Rollback:** a release publishes the rules from its own tag, so rolling back to `server/40` or later also rolls back the rules. Earlier tags deploy functions only and leave the live rules alone.
 
 ---
 

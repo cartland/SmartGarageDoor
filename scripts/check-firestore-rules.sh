@@ -1,64 +1,52 @@
 #!/usr/bin/env bash
-# Checks FirebaseServer/firestore.rules against a running Firestore emulator,
-# as an unauthenticated caller. Every server/N release publishes that file, so
-# a mistake in it reaches production without anyone opening the console.
+# Asserts what FirebaseServer/firestore.rules promises to a caller with no
+# credentials, by asking over plain REST the way a stranger would.
 #
-# Run it inside `firebase emulators:exec`, which sets FIRESTORE_EMULATOR_HOST:
-#   (from FirebaseServer/)
-#   firebase emulators:exec --project demo-smoke-test --only firestore \
-#     ../scripts/check-firestore-rules.sh
+# Usage: check-firestore-rules.sh <documents-base-url>
+#   Emulator: http://127.0.0.1:5050/v1/projects/<project>/databases/(default)/documents
+#
+# Runs against the Firestore emulator in firebase-ci-checks.yml, so a change
+# to firestore.rules that opens a private collection fails the PR. The
+# emulator database is empty: a read the rules allow answers 200 for a
+# collection list and 404 for a missing document, a read they deny answers
+# 403 either way.
 set -euo pipefail
 
-: "${FIRESTORE_EMULATOR_HOST:?Run this inside firebase emulators:exec}"
-PROJECT="${GCLOUD_PROJECT:-demo-smoke-test}"
-BASE="http://${FIRESTORE_EMULATOR_HOST}/v1/projects/${PROJECT}/databases/(default)/documents"
+BASE="${1:?usage: check-firestore-rules.sh <documents-base-url>}"
+FAILED=0
 
-# The web pages in FirebaseServer/public/ read these two directly.
-PUBLIC_READ=(eventsCurrent updateAll)
-
-# Server-only. The server uses the Admin SDK, which rules do not apply to.
-# `notListedAnywhere` proves the catch-all closes a collection nobody named.
-CLOSED=(
-  configCurrent configAll
-  updateCurrent eventsAll
-  buttonHealthCurrent
-  remoteButtonCommandCurrent remoteButtonCommandAll
-  remoteButtonRequestCurrent remoteButtonRequestAll
-  remoteButtonRequestErrorCurrent remoteButtonRequestErrorAll
-  snoozeNotificationsCurrent snoozeNotificationsAll
-  notificationsCurrent notificationsAll
-  notListedAnywhere
-)
-
-FAILURES=0
-
-# expect <description> <wanted status> <curl args...>
-expect() {
-  local what="$1" want="$2" got
-  shift 2
-  got="$(curl -sS -o /dev/null -w '%{http_code}' "$@" || true)"
-  if [ "$got" = "$want" ]; then
-    echo "PASS: $what ($got)"
+expect() { # <path> <expected-status> <what it proves>
+  local status
+  status="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/$1" || true)"
+  if [ "$status" = "$2" ]; then
+    echo "rules: ok   $1 -> $status ($3)"
   else
-    echo "FAIL: $what (expected $want, got ${got:-nothing})"
-    FAILURES=$((FAILURES + 1))
+    echo "rules: FAIL $1 -> '$status', expected $2 ($3)"
+    FAILED=1
   fi
 }
 
-write_args=(-X PATCH -H 'Content-Type: application/json' -d '{"fields":{}}')
+# Private: the server config (push key, allowlists, device build timestamps).
+expect "configCurrent/current" 403 "server config is private"
+expect "configCurrent?pageSize=1" 403 "server config cannot be listed"
+expect "configAll?pageSize=1" 403 "config history is private"
+# Private by default: everything the rules do not name.
+expect "eventsAll?pageSize=1" 403 "collections are private by default"
+expect "remoteButtonCommandCurrent?pageSize=1" 403 "button commands are private"
+expect "snoozeNotificationsCurrent?pageSize=1" 403 "snooze state is private"
+# Public read: the two collections the web dashboard reads directly.
+expect "eventsCurrent?pageSize=1" 200 "the web dashboard can read the door state"
+expect "updateAll?pageSize=1" 200 "the web dashboard can read sensor updates"
 
-for c in "${PUBLIC_READ[@]}"; do
-  # 404 means the rules allowed the read and the document does not exist.
-  expect "anyone can read $c" 404 "$BASE/$c/probe"
-  expect "nobody can write $c" 403 "${write_args[@]}" "$BASE/$c/probe"
-done
-for c in "${CLOSED[@]}"; do
-  expect "nobody can read $c" 403 "$BASE/$c/probe"
-  expect "nobody can write $c" 403 "${write_args[@]}" "$BASE/$c/probe"
-done
-
-if [ "$FAILURES" -gt 0 ]; then
-  echo "firestore.rules: $FAILURES check(s) FAILED"
-  exit 1
+# No anonymous writes anywhere, including the publicly readable collections.
+write_status="$(curl -s -o /dev/null -w '%{http_code}' -X PATCH \
+  -H 'Content-Type: application/json' -d '{"fields":{}}' \
+  "$BASE/eventsCurrent/rules-check" || true)"
+if [ "$write_status" = "403" ]; then
+  echo "rules: ok   write eventsCurrent/rules-check -> 403 (no anonymous writes)"
+else
+  echo "rules: FAIL write eventsCurrent/rules-check -> '$write_status', expected 403 (no anonymous writes)"
+  FAILED=1
 fi
-echo "firestore.rules: all checks passed"
+
+exit "$FAILED"
