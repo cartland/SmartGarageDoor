@@ -19,7 +19,7 @@ import * as functions from 'firebase-functions/v1';
 import { DATABASE as ServerConfigDatabase } from '../../database/ServerConfigDatabase';
 import { getConfigFlagAdminAllowedEmails, getBuildTimestamp } from '../../controller/config/ConfigAccessors';
 import { SERVICE as AuthService } from '../../controller/AuthService';
-import { isEmailInAllowlist } from '../../controller/Auth';
+import { getVerifiedEmail, isEmailInAllowlist } from '../../controller/Auth';
 import { HandlerResult, ok, err } from '../HandlerResult';
 import { HTTP_RUNTIME_OPTS } from '../HttpRuntime';
 
@@ -75,10 +75,11 @@ async function authorizeConfigAdmin(googleIdTokenHeader: string | undefined): Pr
   let email: string;
   try {
     const decoded = await AuthService.verifyIdToken(googleIdTokenHeader);
-    if (!decoded.email || decoded.email_verified !== true) {
+    const verifiedEmail = getVerifiedEmail(decoded);
+    if (!verifiedEmail) {
       return err(403, { error: 'Forbidden.' });
     }
-    email = decoded.email;
+    email = verifiedEmail;
   } catch (error: any) {
     console.error(error);
     return err(401, { error: 'Unauthorized (token).' });

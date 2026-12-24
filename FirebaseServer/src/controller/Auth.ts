@@ -14,15 +14,31 @@
  * limitations under the License.
  */
 
+import * as firebase from 'firebase-admin';
+
+/**
+ * The email a decoded ID token proves the caller owns, or `null`.
+ *
+ * `verifyIdToken` proves only that Firebase issued the token. An
+ * email/password account can carry any address its creator typed, with
+ * `email_verified: false`, so an allowlist must never be checked against
+ * the raw `email` claim. Google Sign-In sets `email_verified: true`.
+ */
+export function getVerifiedEmail(decodedToken: firebase.auth.DecodedIdToken): string | null {
+  if (!decodedToken.email || decodedToken.email_verified !== true) return null;
+  return decodedToken.email;
+}
+
 /**
  * Generic email-allowlist check. Used by every auth-gated handler that
  * resolves a Firebase ID token to an email and checks it against a
  * config-managed list. Null-tolerant so callers can pass the result of
  * a missing-field accessor (`getXAuthorizedEmails(config)`) without a
  * pre-check — `null` reads as deny-all, matching the deny-by-default
- * security stance for missing config.
+ * security stance for missing config. A `null` email (no verified address,
+ * see `getVerifiedEmail`) is denied too.
  */
-export function isEmailInAllowlist(email: string, allowedEmails: string[] | null): boolean {
-  if (!allowedEmails) return false;
+export function isEmailInAllowlist(email: string | null, allowedEmails: string[] | null): boolean {
+  if (!email || !allowedEmails) return false;
   return allowedEmails.includes(email);
 }

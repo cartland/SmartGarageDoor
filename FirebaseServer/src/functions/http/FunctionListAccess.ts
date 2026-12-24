@@ -19,7 +19,7 @@ import * as functions from 'firebase-functions/v1';
 import { DATABASE as ServerConfigDatabase } from '../../database/ServerConfigDatabase';
 import { getFunctionListAuthorizedEmails } from '../../controller/config/ConfigAccessors';
 import { SERVICE as AuthService } from '../../controller/AuthService';
-import { isEmailInAllowlist } from '../../controller/Auth';
+import { getVerifiedEmail, isEmailInAllowlist } from '../../controller/Auth';
 import { HandlerResult, ok, err } from '../HandlerResult';
 import { HTTP_RUNTIME_OPTS } from '../HttpRuntime';
 
@@ -59,12 +59,13 @@ export async function handleFunctionListAccess(input: {
   let email: string;
   try {
     const decodedToken = await AuthService.verifyIdToken(input.googleIdTokenHeader);
-    if (!decodedToken.email) {
-      // Token verified but carried no email claim — treat as deny. Returned
+    const verifiedEmail = getVerifiedEmail(decodedToken);
+    if (!verifiedEmail) {
+      // Token verified but carried no verified email — treat as deny. Returned
       // here (inside the try) so `email` does not need to escape the block.
       return ok({ enabled: false });
     }
-    email = decodedToken.email;
+    email = verifiedEmail;
   } catch (error: any) {
     console.error(error);
     return err(401, { error: 'Unauthorized (token).' });

@@ -25,7 +25,7 @@ import {
   getBuildTimestamp,
   requireBuildTimestamp,
 } from '../../controller/config/ConfigAccessors';
-import { isEmailInAllowlist } from '../../controller/Auth';
+import { getVerifiedEmail, isEmailInAllowlist } from '../../controller/Auth';
 import { SERVICE as AuthService } from '../../controller/AuthService';
 import {
   DoorCommand,
@@ -163,10 +163,11 @@ export async function handleDoorCommand(input: {
   let email: string;
   try {
     const decodedToken = await AuthService.verifyIdToken(input.googleIdTokenHeader);
-    if (!decodedToken.email) {
+    const verifiedEmail = getVerifiedEmail(decodedToken);
+    if (!verifiedEmail) {
       return err(403, { error: 'Forbidden (user).' });
     }
-    email = decodedToken.email;
+    email = verifiedEmail;
   } catch (error: any) {
     console.error(error);
     return err(401, { error: 'Unauthorized (token).' });

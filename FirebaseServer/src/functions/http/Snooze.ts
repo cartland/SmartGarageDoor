@@ -18,7 +18,7 @@ import * as functions from 'firebase-functions/v1';
 
 import { DATABASE as ServerConfigDatabase } from '../../database/ServerConfigDatabase';
 import { isSnoozeNotificationsEnabled, getRemoteButtonPushKey, getRemoteButtonAuthorizedEmails } from '../../controller/config/ConfigAccessors';
-import { isEmailInAllowlist } from '../../controller/Auth';
+import { getVerifiedEmail, isEmailInAllowlist } from '../../controller/Auth';
 import { SERVICE as AuthService } from '../../controller/AuthService';
 import { getSnoozeStatus, SnoozeLatestParams, SnoozeLatestResponse, SubmitSnoozeParams, submitSnoozeNotificationsRequest, SubmitSnoozeResponse } from '../../controller/SnoozeNotifications';
 import { HandlerResult, ok, err } from '../HandlerResult';
@@ -140,7 +140,7 @@ export async function handleSnoozeNotificationsRequest(input: {
     let email = null;
     try {
         const decodedToken = await AuthService.verifyIdToken(input.googleIdTokenHeader);
-        email = decodedToken.email;
+        email = getVerifiedEmail(decodedToken);
     } catch (error: any) {
         console.error(error);
         const result = { error: 'Unauthorized (token).' };

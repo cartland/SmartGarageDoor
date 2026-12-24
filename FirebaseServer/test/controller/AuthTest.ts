@@ -17,7 +17,8 @@
 // npm run tests
 
 import { expect } from 'chai';
-import { isEmailInAllowlist } from '../../src/controller/Auth';
+import * as firebase from 'firebase-admin';
+import { getVerifiedEmail, isEmailInAllowlist } from '../../src/controller/Auth';
 
 describe('isEmailInAllowlist', () => {
   it('allows authorized email', () => {
@@ -33,5 +34,26 @@ describe('isEmailInAllowlist', () => {
   });
   it('returns false (deny-all) when allowlist is empty', () => {
     expect(isEmailInAllowlist('anyone@gmail.com', [])).to.equal(false);
+  });
+  it('returns false when the email is null, even with a populated allowlist', () => {
+    expect(isEmailInAllowlist(null, ['authorized@gmail.com'])).to.equal(false);
+  });
+});
+
+describe('getVerifiedEmail', () => {
+  const token = (claims: Partial<firebase.auth.DecodedIdToken>) =>
+    <firebase.auth.DecodedIdToken>{ uid: 'uid', ...claims };
+
+  it('returns the email when Firebase says it is verified', () => {
+    expect(getVerifiedEmail(token({ email: 'a@example.com', email_verified: true }))).to.equal('a@example.com');
+  });
+  it('returns null when the email is not verified', () => {
+    expect(getVerifiedEmail(token({ email: 'a@example.com', email_verified: false }))).to.equal(null);
+  });
+  it('returns null when the verified claim is missing', () => {
+    expect(getVerifiedEmail(token({ email: 'a@example.com' }))).to.equal(null);
+  });
+  it('returns null when there is no email', () => {
+    expect(getVerifiedEmail(token({ email_verified: true }))).to.equal(null);
   });
 });

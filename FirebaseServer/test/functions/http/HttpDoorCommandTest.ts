@@ -280,6 +280,12 @@ describe('DoorCommand endpoint core', () => {
     expect(result).to.deep.equal({ kind: 'error', status: 403, body: { error: 'Forbidden (user).' } });
   });
 
+  it('returns 403 Forbidden (user) when an allowlisted email is not verified', async () => {
+    fakeAuth.seedDecoded({ email: EMAIL, email_verified: false });
+    const result = await handleDoorCommand(request());
+    expect(result).to.deep.equal({ kind: 'error', status: 403, body: { error: 'Forbidden (user).' } });
+  });
+
   it('checks auth before it will answer anything about the door', async () => {
     // Order matters: an unauthorized caller must not learn the door's state
     // from a verdict, so the refusal has to come before the sensor read.

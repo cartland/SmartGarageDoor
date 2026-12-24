@@ -78,8 +78,9 @@ loading (`if (loading) showButtons()` is the trap to avoid).
    `getFunctionListAuthorizedEmails`. Null-tolerant — missing field reads
    as `null` so a fresh deploy starts deny-all.
 2. **`FirebaseServer/src/functions/http/XAccess.ts`** — copy
-   `FunctionListAccess.ts`. Use `isEmailInAllowlist` from
-   `controller/Auth.ts` (do **not** inline an `Array.isArray(...).includes(...)`
+   `FunctionListAccess.ts`. Read the email with `getVerifiedEmail` (never
+   `decodedToken.email`, which may be unverified) and check it with
+   `isEmailInAllowlist`, both from `controller/Auth.ts` (do **not** inline an `Array.isArray(...).includes(...)`
    check — that is the duplication seed PR #574 killed).
 3. **`FirebaseServer/src/index.ts`** — register the handler under the
    `process.env.FUNCTION_NAME` gate so dev/debug deploys can target it.

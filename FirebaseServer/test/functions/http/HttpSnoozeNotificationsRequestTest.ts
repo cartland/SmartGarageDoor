@@ -41,6 +41,7 @@ import { FakeAuthService } from '../../fakes/FakeAuthService';
 import {
   setupAuthHappyPath,
   DEFAULT_PUSH_KEY,
+  DEFAULT_EMAIL,
 } from '../../helpers/AuthTestHelper';
 import * as SnoozeNotifications from '../../../src/controller/SnoozeNotifications';
 import { SnoozeStatus } from '../../../src/model/SnoozeRequest';
@@ -121,7 +122,14 @@ describe('handleSnoozeNotificationsRequest (pure handler core)', () => {
   });
 
   it('returns 403 Forbidden (user) when decoded email is not in the allowlist', async () => {
-    fakeAuth.seedDecoded({ email: 'stranger@example.com' });
+    fakeAuth.seedDecoded({ email: 'stranger@example.com', email_verified: true });
+
+    const result = await handleSnoozeNotificationsRequest(happyInput());
+    expect(result).to.deep.equal({ kind: 'error', status: 403, body: { error: 'Forbidden (user).' } });
+  });
+
+  it('returns 403 Forbidden (user) when an allowlisted email is not verified', async () => {
+    fakeAuth.seedDecoded({ email: DEFAULT_EMAIL, email_verified: false });
 
     const result = await handleSnoozeNotificationsRequest(happyInput());
     expect(result).to.deep.equal({ kind: 'error', status: 403, body: { error: 'Forbidden (user).' } });

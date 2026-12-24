@@ -23,7 +23,7 @@ import {
   getRemoteButtonAuthorizedEmails,
 } from '../../controller/config/ConfigAccessors';
 import { deleteOldData } from '../../controller/DatabaseCleaner';
-import { isEmailInAllowlist } from '../../controller/Auth';
+import { getVerifiedEmail, isEmailInAllowlist } from '../../controller/Auth';
 import { SERVICE as AuthService } from '../../controller/AuthService';
 import { HandlerResult, ok, err } from '../HandlerResult';
 import { HTTP_RUNTIME_OPTS } from '../HttpRuntime';
@@ -85,7 +85,7 @@ export async function handleDeleteOldData(input: {
   }
   // Deliberately no try/catch — see doc above.
   const decodedToken = await AuthService.verifyIdToken(input.googleIdTokenHeader);
-  const email = decodedToken.email;
+  const email = getVerifiedEmail(decodedToken);
   const authorizedEmails = getRemoteButtonAuthorizedEmails(config);
   if (!isEmailInAllowlist(email, authorizedEmails)) {
     const result = { error: 'Forbidden (user).' };
