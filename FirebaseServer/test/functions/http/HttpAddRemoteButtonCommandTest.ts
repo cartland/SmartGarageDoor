@@ -149,7 +149,19 @@ describe('handleAddRemoteButtonCommand (pure handler core)', () => {
   });
 
   it('returns 403 Forbidden (user) when decoded email is not in the allowlist', async () => {
-    fakeAuth.seedDecoded({ email: 'stranger@example.com' });
+    fakeAuth.seedDecoded({ email: 'stranger@example.com', email_verified: true });
+
+    const result = await handleAddRemoteButtonCommand({
+      query: { buildTimestamp: BUILD_TIMESTAMP },
+      body: {},
+      pushKeyHeader: DEFAULT_PUSH_KEY,
+      googleIdTokenHeader: OK_TOKEN,
+    });
+    expect(result).to.deep.equal({ kind: 'error', status: 403, body: { error: 'Forbidden (user).' } });
+  });
+
+  it('returns 403 Forbidden (user) when an allowlisted email is not verified', async () => {
+    fakeAuth.seedDecoded({ email: DEFAULT_EMAIL, email_verified: false });
 
     const result = await handleAddRemoteButtonCommand({
       query: { buildTimestamp: BUILD_TIMESTAMP },

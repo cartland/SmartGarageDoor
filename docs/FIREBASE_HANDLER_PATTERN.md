@@ -70,7 +70,7 @@ When a handler reads `functions.config()`, `Date.now()`, or any framework global
 Examples:
 - `httpServerConfig` — wrapper calls `readServerConfigSecret()`, passes the secret string into `handleServerConfig({secret, ...})`.
 - `pubsubDataRetentionPolicy` — wrapper passes `Date.now()` as a `nowMillis?: number` parameter so tests can fix the time.
-- `httpAddRemoteButtonCommand` — wrapper calls `verifyIdToken` via the `AuthService` singleton, passes the decoded email; the core just compares against the authorized list.
+- `httpAddRemoteButtonCommand` — wrapper calls `verifyIdToken` via the `AuthService` singleton, passes the verified email (`getVerifiedEmail`); the core just compares against the authorized list.
 
 ### Service bridges, not direct SDK calls
 

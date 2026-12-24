@@ -23,7 +23,7 @@ import { DATABASE as ServerConfigDatabase } from '../../database/ServerConfigDat
 import { isRemoteButtonEnabled, getRemoteButtonPushKey, getRemoteButtonAuthorizedEmails } from '../../controller/config/ConfigAccessors';
 import { DATABASE as REMOTE_BUTTON_COMMAND_DATABASE } from '../../database/RemoteButtonCommandDatabase';
 import { DATABASE as REMOTE_BUTTON_REQUEST_DATABASE } from '../../database/RemoteButtonRequestDatabase';
-import { isEmailInAllowlist } from '../../controller/Auth';
+import { getVerifiedEmail, isEmailInAllowlist } from '../../controller/Auth';
 import { SERVICE as AuthService } from '../../controller/AuthService';
 
 import { RemoteButtonCommand } from '../../model/RemoteButtonCommand';
@@ -217,7 +217,7 @@ export async function handleAddRemoteButtonCommand(input: {
   // the handler to the wrapper's outer catch, yielding 500 (not 401).
   // Snooze's handler wraps this call in try/catch and returns 401 instead.
   const decodedToken = await AuthService.verifyIdToken(input.googleIdTokenHeader);
-  const email = decodedToken.email;
+  const email = getVerifiedEmail(decodedToken);
   const authorizedEmails = getRemoteButtonAuthorizedEmails(config);
   if (!isEmailInAllowlist(email, authorizedEmails)) {
     const result = { error: 'Forbidden (user).' };

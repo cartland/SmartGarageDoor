@@ -1,7 +1,7 @@
 ---
 category: reference
 status: active
-last_verified: 2026-10-02
+last_verified: 2026-12-23
 ---
 # Firebase Server Changelog
 
@@ -28,6 +28,10 @@ Example (placeholder tag numbers — the gate looks for exact `server/<real numb
 ```
 
 ---
+
+## server/39
+- **Every email allowlist now requires a verified email.** `verifyIdToken` proves Firebase issued the token, not that the caller owns the address in it: an email/password account can claim any address with `email_verified: false`. `getVerifiedEmail` (`controller/Auth.ts`) is now the one way a handler reads the email, used by `addRemoteButtonCommand`, `doorCommand`, `snoozeNotificationsRequest`, `buttonHealth`, `checkForOpenDoors`, `deleteOldData`, `developerAccess` and `functionListAccess`. `configFlags` already made this check and now shares the helper.
+  - **No change for real users.** Every client signs in with Google, which sets `email_verified: true`. An unverified email gets the response an unlisted one already gets (403, or `enabled: false` from the two access endpoints), so there is no new wire shape.
 
 ## server/38
 - **The open-door warning names the iOS notification category.** `getDoorNotClosedMessageFromEvent` adds `apns.payload.aps.category = DOOR_WARNING` (push-type `alert`, priority `10`), which is what lets iOS 0.3.0 show its "Snooze 1 hour" action on the warning. Nothing else about the warning changes.

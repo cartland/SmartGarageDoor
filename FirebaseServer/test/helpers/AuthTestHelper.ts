@@ -47,5 +47,5 @@ export function setupAuthHappyPath(
       remoteButtonAuthorizedEmails: [email],
     },
   });
-  fakeAuth.seedDecoded({ email });
+  fakeAuth.seedDecoded({ email, email_verified: true });
 }

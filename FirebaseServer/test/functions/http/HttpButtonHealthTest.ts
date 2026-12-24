@@ -85,7 +85,7 @@ describe('handleButtonHealth (pure handler core)', () => {
         remoteButtonAuthorizedEmails: [ALLOWED_EMAIL],
       },
     });
-    fakeAuth.seedDecoded({ email: ALLOWED_EMAIL });
+    fakeAuth.seedDecoded({ email: ALLOWED_EMAIL, email_verified: true });
   });
 
   afterEach(() => {
@@ -131,7 +131,15 @@ describe('handleButtonHealth (pure handler core)', () => {
   });
 
   it('returns 403 Forbidden (user) when email is not in allowlist', async () => {
-    fakeAuth.seedDecoded({ email: DENIED_EMAIL });
+    fakeAuth.seedDecoded({ email: DENIED_EMAIL, email_verified: true });
+    const result = await handleButtonHealth(happyInput());
+    expect(result).to.deep.equal(
+      { kind: 'error', status: 403, body: FORBIDDEN_USER_FIXTURE },
+    );
+  });
+
+  it('returns 403 Forbidden (user) when an allowlisted email is not verified', async () => {
+    fakeAuth.seedDecoded({ email: ALLOWED_EMAIL, email_verified: false });
     const result = await handleButtonHealth(happyInput());
     expect(result).to.deep.equal(
       { kind: 'error', status: 403, body: FORBIDDEN_USER_FIXTURE },

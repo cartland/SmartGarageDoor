@@ -52,7 +52,7 @@ describe('handleFunctionListAccess (pure handler core)', () => {
         featureFunctionListAllowedEmails: [ALLOWED_EMAIL],
       },
     });
-    fakeAuth.seedDecoded({ email: ALLOWED_EMAIL });
+    fakeAuth.seedDecoded({ email: ALLOWED_EMAIL, email_verified: true });
   });
 
   afterEach(() => {
@@ -98,7 +98,16 @@ describe('handleFunctionListAccess (pure handler core)', () => {
   });
 
   it('returns 200 enabled=false when email is NOT in the allowlist (matches wire fixture)', async () => {
-    fakeAuth.seedDecoded({ email: DENIED_EMAIL });
+    fakeAuth.seedDecoded({ email: DENIED_EMAIL, email_verified: true });
+    const result = await handleFunctionListAccess(happyInput());
+    expect(result.kind).to.equal('ok');
+    if (result.kind === 'ok') {
+      expect(result.data).to.deep.equal(ENABLED_FALSE_FIXTURE);
+    }
+  });
+
+  it('returns 200 enabled=false when an allowlisted email is not verified', async () => {
+    fakeAuth.seedDecoded({ email: ALLOWED_EMAIL, email_verified: false });
     const result = await handleFunctionListAccess(happyInput());
     expect(result.kind).to.equal('ok');
     if (result.kind === 'ok') {
