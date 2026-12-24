@@ -100,8 +100,8 @@ verified working in production** (returns 200 + newer events; `prevPageToken: nu
 correctly signals "reached the present"). It stays **dormant on the client** —
 the UI only scrolls older today; only `prevPageToken` ships as contract.
 
-Indexes are NOT deployed by the functions release (`release-firebase.sh` runs
-`firebase deploy --only functions`). If you change `firestore.indexes.json`
+Indexes are NOT deployed by the server release (the tag pipeline deploys
+security rules and functions only). If you change `firestore.indexes.json`
 again, deploy the index separately — and note Firestore builds composite indexes
 **asynchronously** (the deploy command returns before the build finishes; queries
 needing a still-`CREATING` index return 500 until it's `READY`):

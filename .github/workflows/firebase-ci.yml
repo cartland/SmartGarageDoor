@@ -51,10 +51,10 @@ jobs:
 
           echo "docs_only=false" >> $GITHUB_OUTPUT
 
-          if echo "$CHANGED" | grep -qE '^(FirebaseServer/|\.github/workflows/firebase-ci\.yml)'; then
+          if echo "$CHANGED" | grep -qE '^(FirebaseServer/|\.github/workflows/firebase-ci(-checks)?\.yml|scripts/check-firestore-rules\.sh)'; then
             echo "firebase=true" >> $GITHUB_OUTPUT
             echo "Firebase files changed:"
-            echo "$CHANGED" | grep -E '^(FirebaseServer/|\.github/workflows/firebase-ci\.yml)'
+            echo "$CHANGED" | grep -E '^(FirebaseServer/|\.github/workflows/firebase-ci(-checks)?\.yml|scripts/check-firestore-rules\.sh)'
           else
             echo "firebase=false" >> $GITHUB_OUTPUT
             echo "No Firebase files changed. Changed files:"

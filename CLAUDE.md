@@ -500,7 +500,7 @@ Use `./scripts/release-firebase.sh` — same pattern as Android releases (same f
 
 **Always start with `--check`.** It prints the exact command to run next (normal, rollback, or emergency), with SHAs and tag numbers already filled in. Copy and paste — don't retype from memory.
 
-The script computes the next tag as `server/<highest + 1>`. Deploys Cloud Functions only.
+The script computes the next tag as `server/<highest + 1>`. The tag's workflow deploys the Firestore security rules, then the Cloud Functions, then verifies both against production (indexes and hosting are not deployed).
 
 **Validation is required by default.** Run `./scripts/validate-firebase.sh` before releasing (runs `npm run build` + `npm run tests`, writes marker with commit SHA). For emergencies use `--confirm-unvalidated-release <sha>` — the SHA must equal the target commit. Remote Firebase CI status is also checked but is warn-only (not all commits run full CI).
 

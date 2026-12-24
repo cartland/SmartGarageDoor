@@ -1,7 +1,7 @@
 ---
 category: reference
 status: active
-last_verified: 2026-12-23
+last_verified: 2026-12-24
 ---
 # Firebase Server Changelog
 
@@ -32,6 +32,8 @@ Example (placeholder tag numbers — the gate looks for exact `server/<real numb
 ## server/39
 - **Every email allowlist now requires a verified email.** `verifyIdToken` proves Firebase issued the token, not that the caller owns the address in it: an email/password account can claim any address with `email_verified: false`. `getVerifiedEmail` (`controller/Auth.ts`) is now the one way a handler reads the email, used by `addRemoteButtonCommand`, `doorCommand`, `snoozeNotificationsRequest`, `buttonHealth`, `checkForOpenDoors`, `deleteOldData`, `developerAccess` and `functionListAccess`. `configFlags` already made this check and now shares the helper.
   - **No change for real users.** Every client signs in with Google, which sets `email_verified: true`. An unverified email gets the response an unlisted one already gets (403, or `enabled: false` from the two access endpoints), so there is no new wire shape.
+- **A release now deploys the Firestore security rules, and proves it.** Until now the tag pipeline ran `firebase deploy --only functions`, so `firestore.rules` reached production only when someone deployed it by hand. The workflow now deploys the rules first, then the functions, then reads the live database with no credentials and fails the release unless private collections answer 403 and the two dashboard collections answer 200.
+  - `scripts/check-firestore-rules.sh` makes the same assertions against the emulator on every PR, so a rules change that opens a private collection fails CI.
 
 ## server/38
 - **The open-door warning names the iOS notification category.** `getDoorNotClosedMessageFromEvent` adds `apns.payload.aps.category = DOOR_WARNING` (push-type `alert`, priority `10`), which is what lets iOS 0.3.0 show its "Snooze 1 hour" action on the warning. Nothing else about the warning changes.
