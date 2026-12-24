@@ -123,6 +123,23 @@ jobs:
             exit 1
           fi
 
+      # The rules in the repo are the source of truth: every release publishes
+      # them, replacing whatever was edited in the Firebase console. A separate
+      # step, after the functions are live and checked, so a rules problem
+      # fails loudly without blocking or hiding a server deploy.
+      # `firestore:rules` never touches indexes. If this step fails on
+      # permissions, see docs/FIREBASE_DEPLOY_SETUP.md "Firestore rules"; after
+      # fixing the role, re-run this workflow run.
+      - name: Publish Firestore rules
+        working-directory: FirebaseServer
+        run: |
+          set -o pipefail
+          firebase deploy --only firestore:rules --project "${{ secrets.FIREBASE_PROJECT_ID }}" 2>&1 | tee "$RUNNER_TEMP/firestore-rules.log"
+          if ! grep -q "released rules" "$RUNNER_TEMP/firestore-rules.log"; then
+            echo "::error::firebase deploy did not print 'released rules' -- the functions are live, but the Firestore rules may not be. See docs/FIREBASE_DEPLOY_SETUP.md 'Firestore rules'."
+            exit 1
+          fi
+
   # Track release failures via a single GitHub issue (auto-create on failure,
   # auto-close on the next successful release). Mirrors the post-merge CI pattern.
   track-failure:

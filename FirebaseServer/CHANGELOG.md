@@ -1,7 +1,7 @@
 ---
 category: reference
 status: active
-last_verified: 2026-12-23
+last_verified: 2026-12-24
 ---
 # Firebase Server Changelog
 
@@ -28,6 +28,13 @@ Example (placeholder tag numbers — the gate looks for exact `server/<real numb
 ```
 
 ---
+
+## server/40
+- **Releases now publish `firestore.rules`.** Until now a release deployed functions only, so a change to the rules file reached production only if someone published it by hand. The repo file is now the source of truth, and each release overwrites whatever was set in the Firebase console.
+  - **No effect on the server, apps or firmware.** Rules do not apply to the Admin SDK, and the clients go through Cloud Functions. The only direct readers are the web pages in `public/`, whose two collections (`eventsCurrent`, `updateAll`) stay readable. Everything else, including `configCurrent`, is closed.
+  - Runs after the functions deploy and its smoke check, so a rules failure marks the release red with the new functions already live.
+  - `scripts/check-firestore-rules.sh` tests the file against the emulator in CI.
+- **Package updates for known advisories.** Lockfile only; `npm audit` now reports nothing for the production packages.
 
 ## server/39
 - **Every email allowlist now requires a verified email.** `verifyIdToken` proves Firebase issued the token, not that the caller owns the address in it: an email/password account can claim any address with `email_verified: false`. `getVerifiedEmail` (`controller/Auth.ts`) is now the one way a handler reads the email, used by `addRemoteButtonCommand`, `doorCommand`, `snoozeNotificationsRequest`, `buttonHealth`, `checkForOpenDoors`, `deleteOldData`, `developerAccess` and `functionListAccess`. `configFlags` already made this check and now shares the helper.

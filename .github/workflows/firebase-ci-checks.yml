@@ -141,5 +141,9 @@ jobs:
              # is the exact signal this smoke test is designed to catch.
              case \"\$STATUS\" in
                000|'') echo 'smoke: FAIL (no HTTP response — module likely failed to load)'; exit 1 ;;
-               *)      echo 'smoke: pass'; exit 0 ;;
-             esac"
+               *)      echo 'smoke: pass' ;;
+             esac
+             # Every server/N release publishes firestore.rules, so check
+             # who can read and write what before it can get that far.
+             echo '--- firestore.rules ---'
+             ../scripts/check-firestore-rules.sh"
