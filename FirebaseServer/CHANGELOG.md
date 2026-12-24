@@ -29,10 +29,17 @@ Example (placeholder tag numbers — the gate looks for exact `server/<real numb
 
 ---
 
+## server/40
+- **Dependency security fixes, lockfile only.** `npm audit fix` moved the transitive packages behind 13 advisories in what gets deployed (2 critical, 6 high) to their patched releases: `proxy-addr` 2.0.8, `websocket-driver` 0.8.3, `body-parser` 1.20.9, `protobufjs` 7.6.6, `form-data` 2.5.7, `fast-xml-builder` 1.3.4, `fast-xml-parser` 5.12.2, `qs` 6.17.2, `semver` 7.8.6. `npm audit --omit=dev` now reports 0. No direct dependency in `package.json` changed, and no source changed.
+  - **Likely exposure was low.** The server never reads the client IP (the `proxy-addr` advisory), and it never acts as a websocket server (most of the `websocket-driver` ones). `body-parser` is the one on a path every HTTP function uses.
+  - **Left open, dev-only:** 4 advisories in the test tooling (`mocha` and its dependencies), which is not deployed. Clearing them needs `mocha` 12, a major upgrade.
+
 ## server/39
 - **Every email allowlist now requires a verified email.** `verifyIdToken` proves Firebase issued the token, not that the caller owns the address in it: an email/password account can claim any address with `email_verified: false`. `getVerifiedEmail` (`controller/Auth.ts`) is now the one way a handler reads the email, used by `addRemoteButtonCommand`, `doorCommand`, `snoozeNotificationsRequest`, `buttonHealth`, `checkForOpenDoors`, `deleteOldData`, `developerAccess` and `functionListAccess`. `configFlags` already made this check and now shares the helper.
   - **No change for real users.** Every client signs in with Google, which sets `email_verified: true`. An unverified email gets the response an unlisted one already gets (403, or `enabled: false` from the two access endpoints), so there is no new wire shape.
 - **A release now deploys the Firestore security rules, and proves it.** Until now the tag pipeline ran `firebase deploy --only functions`, so `firestore.rules` reached production only when someone deployed it by hand. The workflow now deploys the rules first, then the functions, then reads the live database with no credentials and fails the release unless private collections answer 403 and the two dashboard collections answer 200.
+  - **Why it mattered: the live rules had never received #828.** From before that change (2026-05-14) until this release, `configCurrent/current` answered an unauthenticated Firestore REST read. That document holds `remoteButtonPushKey`, the four email allowlists and the device build timestamps. The key alone could not press the button, which also needs a Google sign-in from a listed address, and password sign-in is disabled on the project. Verified closed after this deploy (403).
+  - **Operator follow-up: rotate `remoteButtonPushKey`**, since it was readable. The apps fetch it from `serverConfig` at runtime and hold it in memory only; the ESP32 does not use it.
   - `scripts/check-firestore-rules.sh` makes the same assertions against the emulator on every PR, so a rules change that opens a private collection fails CI.
 
 ## server/38
