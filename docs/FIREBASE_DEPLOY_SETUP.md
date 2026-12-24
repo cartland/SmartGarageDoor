@@ -81,7 +81,7 @@ Any `5xx` or connection-refused = something's wrong.
 
 ### Verifying the security rules landed
 
-The workflow's `Verify live Firestore rules` step reads the live database over plain REST with no credentials and fails the release unless private collections answer `403` and the two collections the web dashboard reads (`eventsCurrent`, `updateAll`) answer `200`. The same check by hand (expected: `403`):
+The workflow's `Verify live Firestore rules` step reads the live database over plain REST with no credentials and fails the release unless every collection it asks for answers `403`. That includes `eventsCurrent` and `updateAll`, which were publicly readable for the web dashboard until `server/41`. The same check by hand (expected: `403`):
 
 ```bash
 curl -sS -o /dev/null -w "%{http_code}\n" \

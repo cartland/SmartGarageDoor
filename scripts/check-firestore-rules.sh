@@ -6,10 +6,9 @@
 #   Emulator: http://127.0.0.1:5050/v1/projects/<project>/databases/(default)/documents
 #
 # Runs against the Firestore emulator in firebase-ci-checks.yml, so a change
-# to firestore.rules that opens a private collection fails the PR. The
-# emulator database is empty: a read the rules allow answers 200 for a
-# collection list and 404 for a missing document, a read they deny answers
-# 403 either way.
+# to firestore.rules that opens a collection fails the PR. The emulator
+# database is empty: a read the rules allow answers 200 for a collection list
+# and 404 for a missing document, a read they deny answers 403 either way.
 set -euo pipefail
 
 BASE="${1:?usage: check-firestore-rules.sh <documents-base-url>}"
@@ -34,11 +33,11 @@ expect "configAll?pageSize=1" 403 "config history is private"
 expect "eventsAll?pageSize=1" 403 "collections are private by default"
 expect "remoteButtonCommandCurrent?pageSize=1" 403 "button commands are private"
 expect "snoozeNotificationsCurrent?pageSize=1" 403 "snooze state is private"
-# Public read: the two collections the web dashboard reads directly.
-expect "eventsCurrent?pageSize=1" 200 "the web dashboard can read the door state"
-expect "updateAll?pageSize=1" 200 "the web dashboard can read sensor updates"
+# Publicly readable until server/41, for the retired web dashboard.
+expect "eventsCurrent?pageSize=1" 403 "the door state is private"
+expect "updateAll?pageSize=1" 403 "the sensor log is private"
 
-# No anonymous writes anywhere, including the publicly readable collections.
+# No anonymous writes.
 write_status="$(curl -s -o /dev/null -w '%{http_code}' -X PATCH \
   -H 'Content-Type: application/json' -d '{"fields":{}}' \
   "$BASE/eventsCurrent/rules-check" || true)"
