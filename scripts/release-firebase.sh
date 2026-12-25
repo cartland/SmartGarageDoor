@@ -255,9 +255,19 @@ fi
 # Remote CI status (warn-only; does not gate release).
 # Firebase CI runs unit tests + emulator smoke; a failure here is still
 # worth knowing about even if the local marker is green.
+#
+# gh fills in {owner}/{repo} from the origin remote without a GraphQL call,
+# which some environments refuse. gh also prints an error response's body on
+# stdout, so a failed lookup must be discarded: otherwise its text reads as a
+# CI conclusion that is not "success", and blocks the release.
+# The conclusion is the check run's own: its nested check_suite carries only an
+# id, so selecting on the suite's conclusion never matched anything.
 check_remote_ci() {
-    gh api "repos/$(gh repo view --json nameWithOwner -q .nameWithOwner)/commits/$TARGET_COMMIT/check-runs" \
-        --jq '[.check_runs[] | select(.name == "Firebase Checks / Unit Tests" and .check_suite.conclusion != null)] | last | .conclusion' 2>/dev/null || echo ""
+    local conclusion
+    if conclusion=$(gh api "repos/{owner}/{repo}/commits/$TARGET_COMMIT/check-runs" \
+        --jq '[.check_runs[] | select(.name == "Firebase Checks / Unit Tests" and .conclusion != null)] | last | .conclusion' 2>/dev/null); then
+        echo "$conclusion"
+    fi
 }
 
 # Rollback detection.
