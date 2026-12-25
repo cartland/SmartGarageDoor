@@ -29,6 +29,12 @@ Example (placeholder tag numbers — the gate looks for exact `server/<real numb
 
 ---
 
+## server/41
+- **The door state and the sensor log are no longer publicly readable.** `firestore.rules` let anyone read `eventsCurrent` and `updateAll` directly, because the web pages in `FirebaseServer/public/` query them from the browser. Those pages are no longer used, so the rules now deny every direct read and write.
+  - **No change for the apps, the ESP32 or the server.** The clients go through the Cloud Functions, and the functions use the Admin SDK, which the rules do not apply to.
+  - **The web pages stop loading data.** `dashboard.html`, `sensor.html` and `voltage.html` get a permission error if opened.
+  - The live check after a deploy and the emulator check on every PR now expect 403 for both collections.
+
 ## server/40
 - **Dependency security fixes, lockfile only.** `npm audit fix` moved the transitive packages behind 13 advisories in what gets deployed (2 critical, 6 high) to their patched releases: `proxy-addr` 2.0.8, `websocket-driver` 0.8.3, `body-parser` 1.20.9, `protobufjs` 7.6.6, `form-data` 2.5.7, `fast-xml-builder` 1.3.4, `fast-xml-parser` 5.12.2, `qs` 6.17.2, `semver` 7.8.6. `npm audit --omit=dev` now reports 0. No direct dependency in `package.json` changed, and no source changed.
   - **Likely exposure was low.** The server never reads the client IP (the `proxy-addr` advisory), and it never acts as a websocket server (most of the `websocket-driver` ones). `body-parser` is the one on a path every HTTP function uses.
