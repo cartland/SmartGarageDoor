@@ -55,6 +55,8 @@ The script:
 3. Creates and pushes tag `server/N`
 4. The tag push triggers `.github/workflows/firebase-deploy.yml` automatically
 
+**From a cloud session**, which cannot push tags, add `--dispatch` to the `--confirm-tag` command. The script runs its gates, then starts the same workflow by hand. The runner checks that the commit is `main`'s head with green Firebase CI, runs `validate-firebase.sh` and `release-firebase.sh` itself to cut the tag, then deploys. Rollbacks and emergency overrides are not available this way.
+
 A release deploys two things, in this order: the **Firestore security rules** (`FirebaseServer/firestore.rules`), then the **Cloud Functions**. It does not deploy Firestore indexes or hosting.
 
 ### Verifying a release landed
