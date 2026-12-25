@@ -34,6 +34,7 @@ git checkout main && git pull && git status
 
 # 5. Paste the command --check printed.
 # Normal:        ./scripts/release-firebase.sh --confirm-tag server/N
+# Cloud session: add --dispatch (tag pushes are refused there; main's head only)
 # Rollback:      --confirm-tag, --confirm-hash, --confirm-rollback-from
 # Emergency:     --confirm-tag, --confirm-unvalidated-release <sha>
 # No-changelog:  --confirm-tag, --confirm-no-changelog <sha>

@@ -28,6 +28,12 @@ set -euo pipefail
 #       --confirm-hash <40-char-sha-of-target> \
 #       --confirm-rollback-from <40-char-sha-of-previous-latest>
 #
+# Release from a checkout that cannot push tags (a cloud session):
+#   ./scripts/release-firebase.sh --confirm-tag server/N --dispatch
+#   Runs the same gates here, then starts firebase-deploy.yml by hand. The
+#   runner repeats the gates, cuts the tag and deploys. Releases main's head
+#   only: rollbacks and emergency overrides need the tag-push path.
+#
 # DESIGN PRINCIPLE
 #
 # Every override flag takes a value from reality (a SHA, a tag). The
@@ -50,6 +56,7 @@ CONFIRM_ROLLBACK_FROM=""
 CONFIRM_UNVALIDATED_RELEASE=""
 CONFIRM_NO_CHANGELOG=""
 DRY_RUN=false
+DISPATCH=false
 
 show_help() {
     cat <<'EOF'
@@ -63,6 +70,10 @@ Modes:
   --check                   Print state + recommended next command, then exit
   --confirm-tag <tag>       Non-interactive release. Tag must match computed next tag.
   --dry-run                 Show what would happen without creating tags
+  --dispatch                With --confirm-tag: start the deploy workflow, which
+                            cuts the tag itself, instead of pushing the tag from
+                            here. For a checkout that cannot push tags. Releases
+                            main's head only, with no overrides.
 
 Override flags (all require a specific value from --check output):
   --confirm-hash <sha>              Release a specific commit. SHA must match
@@ -115,6 +126,10 @@ while [[ $# -gt 0 ]]; do
             DRY_RUN=true
             shift
             ;;
+        --dispatch)
+            DISPATCH=true
+            shift
+            ;;
         -h|--help)
             show_help
             exit 0
@@ -126,6 +141,18 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+if [ "$DISPATCH" = true ]; then
+    if [ "$MODE" != "confirm" ]; then
+        echo -e "${RED}Error: --dispatch needs --confirm-tag.${RESET}"
+        exit 1
+    fi
+    if [ -n "$CONFIRM_ROLLBACK_FROM$CONFIRM_UNVALIDATED_RELEASE$CONFIRM_NO_CHANGELOG" ]; then
+        echo -e "${RED}Error: --dispatch cannot carry a rollback or an emergency override.${RESET}"
+        echo "The runner repeats every gate without them. Use a checkout that can push tags."
+        exit 1
+    fi
+fi
 
 # Fetch tags.
 git fetch origin --tags --quiet
@@ -348,6 +375,8 @@ if [ "$MODE" = "check" ]; then
         echo ""
         echo "  ./scripts/release-firebase.sh --confirm-tag $NEW_TAG"
         echo ""
+        echo "If this checkout cannot push tags (a cloud session), add: --dispatch"
+        echo ""
     fi
 
     exit 0
@@ -405,8 +434,20 @@ if [ -z "$CONFIRM_HASH" ]; then
     fi
 fi
 
+# === Gate: --dispatch releases main's head, whatever branch is checked out ===
+if [ "$DISPATCH" = true ]; then
+    git fetch origin main --quiet
+    MAIN_HEAD=$(git rev-parse FETCH_HEAD)
+    if [ "$TARGET_COMMIT" != "$MAIN_HEAD" ]; then
+        echo -e "${RED}Error: --dispatch releases the head of main, and this is a different commit.${RESET}"
+        echo "  Target:      $TARGET_COMMIT"
+        echo "  origin/main: $MAIN_HEAD"
+        exit 1
+    fi
+fi
+
 # === Gate: Must be on main (when tagging HEAD) — override via --confirm-hash ===
-if [ -z "$CONFIRM_HASH" ] && [ "$CURRENT_BRANCH" != "main" ]; then
+if [ "$DISPATCH" = false ] && [ -z "$CONFIRM_HASH" ] && [ "$CURRENT_BRANCH" != "main" ]; then
     echo -e "${RED}Error: Not on main branch (on '$CURRENT_BRANCH').${RESET}"
     echo ""
     echo "Run --check to see the exact command for this state:"
@@ -565,9 +606,34 @@ fi
 # Dry run.
 if [ "$DRY_RUN" = true ]; then
     echo -e "${YELLOW}=== Dry Run ===${RESET}"
+    if [ "$DISPATCH" = true ]; then
+        echo "Would start firebase-deploy.yml to release $NEW_TAG at $TARGET_COMMIT_SHORT"
+        echo "Nothing was started."
+        exit 0
+    fi
     echo "Would create tag $NEW_TAG on commit $TARGET_COMMIT_SHORT"
     echo "Would push tag to origin"
     echo "No tags were created or pushed."
+    exit 0
+fi
+
+# Start the workflow instead of pushing the tag from here. {owner}/{repo} are
+# filled in by gh from the git remote.
+if [ "$DISPATCH" = true ]; then
+    echo ""
+    echo "Starting firebase-deploy.yml for $NEW_TAG on $TARGET_COMMIT_SHORT..."
+    if ! gh api -X POST "repos/{owner}/{repo}/actions/workflows/firebase-deploy.yml/dispatches" \
+        -f ref=main -f "inputs[confirm_tag]=$NEW_TAG" -f "inputs[confirm_sha]=$TARGET_COMMIT"; then
+        echo -e "${RED}Error: could not start the workflow. Nothing was released.${RESET}"
+        exit 1
+    fi
+    echo ""
+    echo -e "${GREEN}=== Release Requested ===${RESET}"
+    echo ""
+    echo "The runner repeats the gates, then cuts $NEW_TAG and deploys. It is not"
+    echo "released until that run succeeds. Newest runs:"
+    echo "  gh api 'repos/{owner}/{repo}/actions/workflows/firebase-deploy.yml/runs?per_page=3' \\"
+    echo "      --jq '.workflow_runs[] | [.event, .status, .conclusion, .html_url] | @tsv'"
     exit 0
 fi
 

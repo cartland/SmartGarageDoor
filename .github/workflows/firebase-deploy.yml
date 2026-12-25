@@ -1,11 +1,26 @@
 name: Firebase Deploy
 
-# Triggered by server/N tags only — never on push to main.
-# To deploy: push a tag like server/1, server/2, etc.
+# Two ways in, never on push to main:
+#   1. A server/N tag pushed by scripts/release-firebase.sh.
+#   2. A manual run, for a checkout that cannot push tags (a cloud session):
+#      `scripts/release-firebase.sh --confirm-tag server/N --dispatch`.
+#      The runner validates main's head and runs that same script to cut the
+#      tag, then deploys. A tag pushed with the workflow's own token does not
+#      start a second run, so the deploy happens in this one.
 on:
   push:
     tags:
       - 'server/[0-9]*'
+  workflow_dispatch:
+    inputs:
+      confirm_tag:
+        description: 'The next release tag, from release-firebase.sh --check (server/N)'
+        required: true
+        type: string
+      confirm_sha:
+        description: "The full SHA to release. Must be main's current head."
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -17,6 +32,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # A manual run can be started from any branch, and the head of main can
+      # move between reading --check and starting the run. Refuse both.
+      - name: Verify manual release request
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          CONFIRM_SHA: ${{ inputs.confirm_sha }}
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Manual releases run from main only (this run is on $GITHUB_REF)."
+            exit 1
+          fi
+          if [ "$CONFIRM_SHA" != "$GITHUB_SHA" ]; then
+            echo "::error::confirm_sha is '$CONFIRM_SHA' but main is at $GITHUB_SHA. Run release-firebase.sh --check again."
+            exit 1
+          fi
+
       - name: Checkout
         uses: actions/checkout@v5
         with:
@@ -64,9 +95,48 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+  # Manual runs only: a tag push arrives with its tag already cut.
+  cut-tag:
+    name: Firebase Deploy Cut Tag
+    if: github.event_name == 'workflow_dispatch'
+    needs: verify-ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # push the server/N tag
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # the release script compares against every server/N tag
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: FirebaseServer/.nvmrc
+      - name: Install dependencies
+        working-directory: FirebaseServer
+        run: npm ci
+      - name: Validate
+        env:
+          # setup-node already chose the Node version. The runner image ships
+          # an nvm that does not have it, and the script would try to use it.
+          NVM_DIR: /nonexistent
+        run: ./scripts/validate-firebase.sh
+      # The release script owns every tag. Its gates (next tag number,
+      # validation marker, changelog entry, rollback detection) run here, so
+      # starting this workflow without the script skips none of them.
+      - name: Cut the release tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIRM_TAG: ${{ inputs.confirm_tag }}
+        run: ./scripts/release-firebase.sh --confirm-tag "$CONFIRM_TAG" --confirm-hash "$GITHUB_SHA"
+
   deploy:
     name: Firebase Deploy Run
-    needs: verify-ci
+    needs: [verify-ci, cut-tag]
+    # cut-tag is skipped on a tag push, and a skipped need would skip this job.
+    if: >-
+      !cancelled() && needs.verify-ci.result == 'success' &&
+      (needs.cut-tag.result == 'success' ||
+      (github.event_name == 'push' && needs.cut-tag.result == 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -167,7 +237,7 @@ jobs:
   track-failure:
     name: Track Firebase Release Failure
     if: always()
-    needs: [verify-ci, deploy]
+    needs: [verify-ci, cut-tag, deploy]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -175,8 +245,9 @@ jobs:
         id: result
         run: |
           VERIFY="${{ needs.verify-ci.result }}"
+          CUT_TAG="${{ needs.cut-tag.result }}"
           DEPLOY="${{ needs.deploy.result }}"
-          if [[ "$VERIFY" == "failure" || "$DEPLOY" == "failure" ]]; then
+          if [[ "$VERIFY" == "failure" || "$CUT_TAG" == "failure" || "$DEPLOY" == "failure" ]]; then
             echo "overall=failure" >> $GITHUB_OUTPUT
           elif [[ "$VERIFY" == "success" && "$DEPLOY" == "success" ]]; then
             echo "overall=success" >> $GITHUB_OUTPUT
@@ -189,4 +260,4 @@ jobs:
         with:
           label: release-failure/firebase
           result: ${{ steps.result.outputs.overall }}
-          workflow-name: "Firebase Deploy (tag: ${{ github.ref_name }})"
+          workflow-name: "Firebase Deploy (tag: ${{ inputs.confirm_tag || github.ref_name }})"
