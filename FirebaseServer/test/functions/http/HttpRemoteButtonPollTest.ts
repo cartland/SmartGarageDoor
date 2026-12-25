@@ -29,7 +29,7 @@ import { expect } from 'chai';
 import * as sinon from 'sinon';
 import * as firebase from 'firebase-admin';
 
-import { handleRemoteButtonPoll } from '../../../src/functions/http/RemoteButton';
+import { handleAddRemoteButtonCommand, handleRemoteButtonPoll } from '../../../src/functions/http/RemoteButton';
 import {
   setImpl as setServerConfigDBImpl,
   resetImpl as resetServerConfigDBImpl,
@@ -42,6 +42,11 @@ import {
   setImpl as setRemoteButtonCommandDBImpl,
   resetImpl as resetRemoteButtonCommandDBImpl,
 } from '../../../src/database/RemoteButtonCommandDatabase';
+import {
+  setImpl as setAuthServiceImpl,
+  resetImpl as resetAuthServiceImpl,
+} from '../../../src/controller/AuthService';
+import { FakeAuthService } from '../../fakes/FakeAuthService';
 import { FakeServerConfigDatabase } from '../../fakes/FakeServerConfigDatabase';
 import { FakeRemoteButtonRequestDatabase } from '../../fakes/FakeRemoteButtonRequestDatabase';
 import { FakeRemoteButtonCommandDatabase } from '../../fakes/FakeRemoteButtonCommandDatabase';
@@ -73,6 +78,7 @@ describe('handleRemoteButtonPoll (pure handler core)', () => {
     resetServerConfigDBImpl();
     resetRemoteButtonRequestDBImpl();
     resetRemoteButtonCommandDBImpl();
+    resetAuthServiceImpl();
     sinon.restore();
   });
 
@@ -136,8 +142,7 @@ describe('handleRemoteButtonPoll (pure handler core)', () => {
   it('returns oldCommand pre-save when no clear-condition fires (fresh pending command, no matching ack)', async () => {
     // Seed a pending command: fresh (now), has an ack token the client
     // is NOT echoing back. None of the three clear conditions fire, so
-    // the handler returns the stored command UNCHANGED and does NOT
-    // re-read. The returned object is `oldCommand` by reference.
+    // the handler answers from `oldCommand` and does NOT re-read.
     const pendingCommand = {
       buttonAckToken: 'server-issued-token',
       FIRESTORE_databaseTimestampSeconds: NOW_SECONDS - 5,
@@ -151,7 +156,7 @@ describe('handleRemoteButtonPoll (pure handler core)', () => {
 
     expect(result.kind).to.equal('ok');
     if (result.kind === 'ok') {
-      expect(result.data).to.equal(pendingCommand);
+      expect(result.data).to.deep.equal({ buttonAckToken: 'server-issued-token' });
     }
     expect(fakeCommandDB.saved, 'no save should occur on this branch').to.be.empty;
   });
@@ -186,10 +191,62 @@ describe('handleRemoteButtonPoll (pure handler core)', () => {
     expect(savedCommand.oldAckToken).to.equal('server-issued-token');
     expect(savedCommand.session).to.equal('my-session');
     // Returned = fresh getCurrent() after save. Our FakeRemoteButtonCommandDatabase
-    // returns the last saved value, so result.data === savedCommand.
-    if (result.kind === 'ok') {
-      expect(result.data).to.equal(savedCommand);
-    }
+    // returns the last saved value, so the response is the noop's device fields.
+    expect(result).to.deep.equal({
+      kind: 'ok',
+      data: {
+        session: 'my-session',
+        buildTimestamp: BUILD_TIMESTAMP,
+        buttonAckToken: '',
+      },
+    });
+  });
+
+  it('answers a pending command written by addRemoteButtonCommand with the device fields only', async () => {
+    // Round trip through the real writer, so the stored shape is not
+    // restated here and a field added there is covered automatically.
+    const authService = new FakeAuthService();
+    authService.seedDecoded({ email: 'user@example.com', email_verified: true });
+    setAuthServiceImpl(authService);
+    fakeConfig.seed({
+      body: {
+        remoteButtonEnabled: true,
+        remoteButtonPushKey: 'test-key',
+        remoteButtonAuthorizedEmails: ['user@example.com'],
+      },
+    });
+    const added = await handleAddRemoteButtonCommand({
+      query: {
+        buildTimestamp: BUILD_TIMESTAMP,
+        buttonAckToken: 'app-token',
+        session: 'app-session',
+      },
+      body: { payload: 'x' },
+      pushKeyHeader: 'test-key',
+      googleIdTokenHeader: 'test-id-token',
+    });
+    expect(added.kind).to.equal('ok');
+    expect(fakeCommandDB.saved).to.have.lengthOf(1);
+    // Firestore stamps the write time and the fake does not; without it the
+    // command reads as timed out and would be cleared.
+    fakeCommandDB.seed(BUILD_TIMESTAMP, {
+      ...fakeCommandDB.saved[0][1],
+      FIRESTORE_databaseTimestampSeconds: NOW_SECONDS - 5,
+    });
+
+    const result = await handleRemoteButtonPoll({
+      query: { buildTimestamp: BUILD_TIMESTAMP, buttonAckToken: '' },
+      body: {},
+    });
+
+    expect(result).to.deep.equal({
+      kind: 'ok',
+      data: {
+        session: 'app-session',
+        buildTimestamp: BUILD_TIMESTAMP,
+        buttonAckToken: 'app-token',
+      },
+    });
   });
 
   it('clears the pending command (condition 3: timeout) even without a matching ack', async () => {

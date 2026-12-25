@@ -1,7 +1,7 @@
 ---
 category: reference
 status: active
-last_verified: 2026-12-24
+last_verified: 2026-12-25
 ---
 # Firebase Server Changelog
 
@@ -28,6 +28,10 @@ Example (placeholder tag numbers — the gate looks for exact `server/<real numb
 ```
 
 ---
+
+## server/42
+- **`remoteButton` answers the device with only the fields it uses:** `session`, `buildTimestamp` and `buttonAckToken`. The response is an explicit list, so a field added to the stored document is not sent to the device by default.
+  - **No change for the ESP32 or the apps.** The firmware reads `buttonAckToken` and ignores the rest, and the apps do not call this endpoint. An empty response when no command is stored, the ack-token handling and what is stored are all unchanged.
 
 ## server/41
 - **The door state and the sensor log are no longer publicly readable.** `firestore.rules` let anyone read `eventsCurrent` and `updateAll` directly, because the web pages in `FirebaseServer/public/` query them from the browser. Those pages are no longer used, so the rules now deny every direct read and write.

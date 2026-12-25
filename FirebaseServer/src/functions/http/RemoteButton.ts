@@ -40,10 +40,40 @@ const REMOTE_BUTTON_MIN_PERIOD_SECONDS = 10;
 const REMOTE_BUTTON_COMMAND_TIMEOUT_SECONDS = 60;
 
 /**
+ * The complete response to a device poll. The device acts on
+ * `buttonAckToken`; the original Arduino client also reads `session`.
+ */
+const DEVICE_RESPONSE_KEYS = [
+  SESSION_PARAM_KEY,
+  BUILD_TIMESTAMP_PARAM_KEY,
+  BUTTON_ACK_TOKEN_PARAM_KEY,
+] as const;
+
+/**
+ * Picks the device fields out of a stored command. An allowlist, so a field
+ * added to the stored document stays on the server unless it is listed above.
+ * No stored command stays null (an empty response body).
+ */
+function toDeviceResponse(command: any): Partial<RemoteButtonCommand> | null {
+  if (!command) {
+    return null;
+  }
+  const response: Partial<RemoteButtonCommand> = {};
+  for (const key of DEVICE_RESPONSE_KEYS) {
+    if (key in command) {
+      response[key] = command[key];
+    }
+  }
+  return response;
+}
+
+/**
  * Pure core for the device-polling endpoint. H3 (pubsub→HTTP
  * continuation) of the handler testing plan.
  *
- * Behavior is byte-identical to the pre-extraction inline code:
+ * Behavior:
+ *  - The response is `toDeviceResponse(command)`, never the stored
+ *    document itself.
  *  - Config not enabled                            → 400 Disabled.
  *  - `buildTimestamp` missing from query           → passed through
  *    as `undefined` (the empty `// Skip.` else branch is preserved so
@@ -52,7 +82,7 @@ const REMOTE_BUTTON_COMMAND_TIMEOUT_SECONDS = 60;
  *  - Request is ALWAYS saved for logging, regardless of what branch
  *    the command state machine takes.
  *  - Ack-token state machine: saves a noop-command + returns the
- *    freshly re-read version (Firestore timestamps populated) when
+ *    freshly re-read version when
  *    `shouldStopSendingRemoteButtonCommand && oldAckToken !== ''`;
  *    otherwise returns `oldCommand` directly (no save, no re-read).
  *    This asymmetry — return fresh on save-path, return pre-save
@@ -129,13 +159,12 @@ export async function handleRemoteButtonPoll(input: {
     };
     console.log('Saving noop command:', noopCommand);
     await REMOTE_BUTTON_COMMAND_DATABASE.save(buildTimestamp, noopCommand);
-    // Intentional re-read: the fresh document carries Firestore-injected
-    // fields (FIRESTORE_databaseTimestampSeconds). The else branch below
+    // Intentional re-read: answer with what was stored. The else branch below
     // returns `oldCommand` without a second read — preserve that split.
     const updatedCommand = await REMOTE_BUTTON_COMMAND_DATABASE.getCurrent(buildTimestamp);
-    return ok(updatedCommand);
+    return ok(toDeviceResponse(updatedCommand));
   }
-  return ok(oldCommand);
+  return ok(toDeviceResponse(oldCommand));
 }
 
 /**
